@@ -20,6 +20,11 @@ from app.services.material import MaterialService
 from app.services.tool_maintenance import ToolMaintenanceService
 from app.services.publish import PublishService
 from app.services.community import CommunityService
+from app.services.loan_hold import LoanHoldService
+from app.services.inspection import InspectionService
+from app.services.display_request import DisplayRequestService
+from app.services.display_handover import DisplayHandoverService
+from app.services.todo import TodoService
 
 SERVICES: dict[str, BaseModuleService] = {
     "workshop": WorkshopService(),
@@ -40,6 +45,11 @@ SERVICES: dict[str, BaseModuleService] = {
     "tool_maintenance": ToolMaintenanceService(),
     "publish": PublishService(),
     "community": CommunityService(),
+    "loan_hold": LoanHoldService(),
+    "inspection": InspectionService(),
+    "display_request": DisplayRequestService(),
+    "display_handover": DisplayHandoverService(),
+    "todo": TodoService(),
 }
 
 

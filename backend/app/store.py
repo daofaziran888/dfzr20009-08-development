@@ -14,6 +14,8 @@ class Store:
     def __init__(self):
         self.path = Path(os.environ.get("WORKBENCH_DB", "runtime/workbench.sqlite3"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        # 编辑栈：支持领域服务嵌套开启多个模块的写事务，
+        # 栈帧记录各模块在当前事务中持有的记录列表，统一在最外层提交。
         self.active = ContextVar("workbench_transaction", default=None)
         with closing(self.connect()) as db, db:
             db.execute(
@@ -32,16 +34,32 @@ class Store:
 
     @contextmanager
     def edit(self, module):
-        with closing(self.connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            records = self.read(db, module)
-            token = self.active.set((db, module, records))
+        current = self.active.get()
+        if current is not None:
+            db, stack = current
+            # 嵌套事务：复用同一连接，首次写入某模块时把该模块记录纳入本事务
+            records = stack.get(module)
+            if records is None:
+                records = self.read(db, module)
+                stack[module] = records
+            token = self.active.set((db, stack))
             try:
                 yield
-                db.execute(
-                    "UPDATE modules SET records=? WHERE name=?",
-                    (json.dumps(records, ensure_ascii=False), module),
-                )
+            finally:
+                self.active.reset(token)
+            return
+
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            stack = {module: self.read(db, module)}
+            token = self.active.set((db, stack))
+            try:
+                yield
+                for name, records in stack.items():
+                    db.execute(
+                        "UPDATE modules SET records=? WHERE name=?",
+                        (json.dumps(records, ensure_ascii=False), name),
+                    )
             finally:
                 self.active.reset(token)
 
@@ -58,8 +76,13 @@ class Store:
     def rows(self, module):
         active = self.active.get()
         if active:
-            db, current, records = active
-            return records if module == current else self.read(db, module)
+            db, stack = active
+            if module in stack:
+                return stack[module]
+            # 事务内首次读取其它模块：纳入事务管理，保证跨模块写入可提交
+            records = self.read(db, module)
+            stack[module] = records
+            return records
         with closing(self.connect()) as db:
             return self.read(db, module)
 
